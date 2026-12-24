@@ -321,6 +321,27 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .search input{flex:1;border:0;background:none;outline:none;padding:13px 0}
 .foot-note{text-align:center;font-size:11px;color:var(--ink3);margin-top:26px;letter-spacing:.06em}
 #printArea{display:none}
+
+/* ---------- Items ---------- */
+.ph-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
+.ph-strip::-webkit-scrollbar{display:none}
+.ph-tile{position:relative;flex:0 0 auto;width:84px;height:106px;border-radius:16px;overflow:hidden;background:var(--line2);border:1px solid var(--line);padding:0}
+.ph-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.ph-tile .rm{position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:50%;background:rgba(38,28,21,.78);color:#fff;font-size:15px;display:grid;place-items:center;line-height:1}
+.ph-tile .cv{position:absolute;left:5px;bottom:5px;font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;background:rgba(255,253,249,.92);color:var(--ink);padding:3px 6px;border-radius:99px}
+.ph-add{flex:0 0 auto;width:84px;height:106px;border-radius:16px;border:1.5px dashed var(--bronze);background:var(--paper2);color:var(--bronze-d);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:800;text-align:center;line-height:1.2}
+.ph-add .spin{width:20px;height:20px}
+.col-head,.col-row{display:grid;grid-template-columns:16px 1fr 96px 30px;gap:8px;align-items:center}
+.col-head{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);padding-bottom:6px}
+.col-row{margin-bottom:8px}
+.col-row .inp{padding:11px 12px}
+.col-row .rm{color:var(--ink3);font-size:20px}
+.col-row .ro{font-size:14px;font-weight:600;padding:11px 0;color:var(--ink2)}
+.add-link{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--bronze-d);padding:6px 0}
+.add-link svg.i{width:17px;height:17px}
+.row.dim{opacity:.55}
+.sec-sub{font-size:12px;color:var(--ink3);margin:14px 2px 0;line-height:1.5}
+.field small.hint2{display:block;font-size:12px;color:var(--ink3);margin-top:6px;line-height:1.4}
 @media print{
   body{background:#fff!important;padding:0!important}
   body>*:not(#printArea){display:none!important}
@@ -373,6 +394,7 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 const SB_URL='https://yuklncjejuieogkjwdos.supabase.co';
 const SB_KEY='sb_publishable_YYUEWADe6rHW6ygbhHcKzg_uhSPpEeH'; // public key — safe in the page; never put the secret key here
 const TABLE='sisies_kv';
+const PH_PREFIX='sisies_v2_ph_'; // one cloud row per photo added in the app
 const SHOP='https://sisieseg.com';
 const K={catalog:'sisies_v2_catalog',events:'sisies_v2_events',ledger:'sisies_v2_ledger',settings:'sisies_v2_settings'};
 const L={orders:'sisies_orders',deleted:'sisies_deleted_orders',counter:'sisies_order_counter'};
@@ -433,11 +455,16 @@ const fmtLong=d=>new Date(d).toLocaleDateString('en-GB',{weekday:'long',day:'num
 function dayLabel(d){const t=isoDay(new Date()),y=new Date();y.setDate(y.getDate()-1);const k=isoDay(d);return k===t?'Today':k===isoDay(y)?'Yesterday':fmtDay(d)}
 function gbToISO(s){const p=(s||'').split('/');if(p.length!==3)return null;const d=new Date(+p[2],+p[1]-1,+p[0],12);return isNaN(d)?null:d.toISOString()}
 function ago(iso){if(!iso)return 'never';const m=Math.round((Date.now()-Date.parse(iso))/60000);if(m<1)return 'just now';if(m<60)return m+' min ago';const h=Math.round(m/60);if(h<24)return h+' h ago';return Math.round(h/24)+' days ago'}
-const img=(u,w=600)=>u?(u.includes('cdn.shopify.com')?u.split('?')[0]+'?width='+w:u):'';
+// Photos added in the app are stored as "ph:<id>" and kept in their own cloud rows (see Photos below).
+const isPh=u=>typeof u==='string'&&u.startsWith('ph:');
+const phId=u=>u.slice(3);
+const phAttr=u=>isPh(u)?` data-ph="${esc(phId(u))}"`:'';
+const img=(u,w=600)=>u?(isPh(u)?Photos.url(phId(u)):u.includes('cdn.shopify.com')?u.split('?')[0]+'?width='+w:u):'';
+async function imgReady(u,w){return isPh(u)?(await Photos.get(phId(u)))||null:img(u,w)}
 const initials=n=>{const p=(n||'').trim().split(/\s+/).filter(Boolean);return ((p[0]?.[0]||'')+(p[1]?.[0]||'')).toUpperCase()||'·'};
 function normPhone(p){let d=(p||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===11&&d.startsWith('01'))d='2'+d;if(d.length===10&&d.startsWith('1'))d='20'+d;return d}
 function fetchT(url,opt={},ms=8000){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);return fetch(url,{...opt,signal:c.signal}).finally(()=>clearTimeout(t))}
-function thumbHTML(u,cls='thumb',w=200){return u?`<img class="${cls}" src="${esc(img(u,w))}" crossorigin="anonymous" loading="lazy" alt="">`:`<div class="${cls} ph">S</div>`}
+function thumbHTML(u,cls='thumb',w=200){return u?`<img class="${cls}" src="${esc(img(u,w))}"${phAttr(u)} crossorigin="anonymous" loading="lazy" alt="">`:`<div class="${cls} ph">S</div>`}
 function download(name,text,type='text/csv;charset=utf-8'){const b=new Blob([text],{type});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
 
 const SW_COL={'beige':'#D9C6A9','grayish beige':'#C9BEAE','greyish beige':'#C9BEAE','brown':'#6E4B33','dark brown':'#47301F','olive':'#6E6B3B','burgundy':'#6B1E2B','cafe':'#9C7653','café':'#9C7653','black':'#1F1B18','white':'#F6F3EE','off white':'#EFE9DD','off-white':'#EFE9DD','gray':'#9C9893','grey':'#9C9893','yellow':'#E4C35B','pink':'#E8AAB6','navy':'#25304A','camel':'#B98A57','red':'#A8322D','green':'#4E6B4A','blue':'#5878A4','cream':'#EEE4D3'};
@@ -462,7 +489,10 @@ const ICONS={
   sync:'<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
   lock:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',
-  flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'
+  flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  tag:'<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.4"/>',
+  camera:'<path d="M4 8.5h3l1.5-2.5h7L17 8.5h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  copy:'<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V5.5a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/>'
 };
 const ic=(n,c='i')=>`<svg class="${c}" viewBox="0 0 24 24">${ICONS[n]||''}</svg>`;
 
@@ -483,7 +513,7 @@ const Store={
   saveDirty(){try{localStorage.setItem(LS+'sisies_v2_dirty',JSON.stringify([...this.dirty]))}catch(e){}},
   h(extra){return Object.assign({apikey:SB_KEY,Authorization:'Bearer '+SB_KEY},extra||{})},
   async fetchAll(){
-    const r=await fetchT(`${SB_URL}/rest/v1/${TABLE}?select=key,value`,{headers:this.h()},8000);
+    const r=await fetchT(`${SB_URL}/rest/v1/${TABLE}?select=key,value&key=not.like.${PH_PREFIX}*`,{headers:this.h()},8000);
     if(!r.ok)throw new Error('HTTP '+r.status);
     const m={};(await r.json()).forEach(x=>{try{if(x.value!=null)m[x.key]=JSON.parse(x.value)}catch(e){}});return m;
   },
@@ -534,12 +564,79 @@ const Store={
 };
 
 function setSync(){
-  const el=$('#sync');if(!el)return;let c='',t='Synced';const n=Store.dirty.size;
+  const el=$('#sync');if(!el)return;let c='',t='Synced';const n=Store.dirty.size+Photos.pending.size;
   if(!navigator.onLine){c='off';t=n?'Offline · saved':'Offline'}
-  else if(Store.flushing||(n&&!Store.failed)){c='saving';t='Saving'}
-  else if(n&&Store.failed){c='err';t='Retrying'}
+  else if(Store.flushing||Photos.busy||(n&&!Store.failed&&!Photos.failed)){c='saving';t='Saving'}
+  else if(n&&(Store.failed||Photos.failed)){c='err';t='Retrying'}
   if(SANDBOX){c='off';t='Sandbox'}
   el.className='sync '+c;el.querySelector('span').textContent=t;
+}
+
+
+/* =====================================================================
+   Photos — pictures taken or picked in the app.
+   Each photo is shrunk on the phone, then saved in its own cloud row
+   (sisies_v2_ph_<id>) and in this phone's IndexedDB. Items only keep a
+   small "ph:<id>" reference, so the catalog stays light and the regular
+   sync never downloads photos. Photos never change once saved.
+   ===================================================================== */
+const BLANK='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const Photos={
+  mem:new Map(),want:new Set(),tried:new Map(),pending:new Set(),db:null,busy:false,failed:false,t:null,retry:null,
+  async init(){
+    try{this.pending=new Set(JSON.parse(localStorage.getItem(LS+'sisies_v2_ph_pending')||'[]'))}catch(e){}
+    try{
+      this.db=await new Promise((res,rej)=>{const r=indexedDB.open(LS+'sisies_photos',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+      await new Promise(res=>{const q=this.db.transaction('p').objectStore('p').openCursor();q.onsuccess=()=>{const c=q.result;if(c){this.mem.set(c.key,c.value);c.continue()}else res()};q.onerror=()=>res()});
+    }catch(e){console.warn('photo store unavailable, keeping photos in memory',e);this.db=null}
+  },
+  savePending(){try{localStorage.setItem(LS+'sisies_v2_ph_pending',JSON.stringify([...this.pending]))}catch(e){}},
+  keep(id,d){this.mem.set(id,d);try{this.db?.transaction('p','readwrite').objectStore('p').put(d,id)}catch(e){}},
+  url(id){const d=this.mem.get(id);if(d)return d;this.need(id);return BLANK},
+  need(id){if(this.mem.has(id))return;const t=this.tried.get(id);if(t&&Date.now()-t<30000)return;this.want.add(id);clearTimeout(this.t);this.t=setTimeout(()=>this.load(),40)},
+  async load(only){
+    const ids=(only||[...this.want]).filter(id=>!this.mem.has(id));if(!only)this.want.clear();
+    if(!ids.length||!navigator.onLine)return;
+    ids.forEach(id=>this.tried.set(id,Date.now()));
+    for(let i=0;i<ids.length;i+=12){
+      const keys=ids.slice(i,i+12).map(id=>'"'+PH_PREFIX+id+'"').join(',');
+      try{
+        const r=await fetchT(`${SB_URL}/rest/v1/${TABLE}?key=in.(${encodeURIComponent(keys)})&select=key,value`,{headers:Store.h()},15000);
+        if(!r.ok)throw new Error('HTTP '+r.status);
+        (await r.json()).forEach(x=>{try{const d=JSON.parse(x.value)?.d;if(typeof d==='string'&&d.startsWith('data:image/'))this.keep(x.key.slice(PH_PREFIX.length),d)}catch(e){}});
+      }catch(e){console.warn('photo load',e)}
+    }
+    this.refresh();
+  },
+  async get(id){if(!this.mem.has(id)){this.tried.delete(id);await this.load([id])}return this.mem.get(id)||null},
+  refresh(){$$('img[data-ph]').forEach(im=>{const d=this.mem.get(im.dataset.ph);if(d&&im.src!==d){im.src=d}})},
+  // Shrinks a photo from the camera or gallery to a light JPEG and returns its "ph:<id>" reference.
+  async add(file){
+    const d=await shrinkPhoto(file);const id='p'+uid();
+    this.keep(id,d);this.pending.add(id);this.savePending();setSync();this.flush();
+    return 'ph:'+id;
+  },
+  async flush(){
+    if(this.busy){this.again=true;return}
+    if(SANDBOX||!this.pending.size||!navigator.onLine){setSync();return}
+    this.busy=true;setSync();
+    try{
+      for(const id of [...this.pending]){const d=this.mem.get(id);if(d)await Store.put(PH_PREFIX+id,{d});this.pending.delete(id);this.savePending()}
+      this.failed=false;
+    }catch(e){console.warn('photo upload failed',e);this.failed=true;clearTimeout(this.retry);this.retry=setTimeout(()=>this.flush(),15000)}
+    finally{this.busy=false;setSync();if(this.again){this.again=false;this.flush()}}
+  }
+};
+async function shrinkPhoto(file,max=900){
+  const u=URL.createObjectURL(file);
+  try{
+    const im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('Could not read this photo'));i.src=u});
+    const r=Math.min(1,max/Math.max(im.naturalWidth||1,im.naturalHeight||1));
+    const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*r));c.height=Math.max(1,Math.round(im.naturalHeight*r));
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+    let d=c.toDataURL('image/jpeg',.8);if(d.length>240000)d=c.toDataURL('image/jpeg',.62);
+    return d;
+  }finally{URL.revokeObjectURL(u)}
 }
 
 /* v1 compatibility: the portal and older devices read these keys */
@@ -582,7 +679,7 @@ function seed(){
 /* =====================================================================
    Domain
    ===================================================================== */
-const S={view:'home',bag:[],co:null,sellMode:'bazar',of:'all',oq:'',bz:null};
+const S={view:'home',bag:[],co:null,sellMode:'bazar',of:'all',oq:'',bz:null,if:'all',iq:''};
 try{S.bag=JSON.parse(localStorage.getItem(LS+'sisies_v2_bag')||'[]')}catch(e){}
 const saveBag=()=>{try{localStorage.setItem(LS+'sisies_v2_bag',JSON.stringify(S.bag))}catch(e){}};
 
@@ -735,20 +832,21 @@ function cardHTML(p,ev,i){
   const badge=left===null?'':left<=0?'<span class="badge out">Sold out</span>':left<=3?`<span class="badge low">Only ${left} left</span>`:`<span class="badge">${left} left</span>`;
   const sale=cmp&&cmp>lo?`<span class="sale">−${Math.round((1-lo/cmp)*100)}%</span>`:'';
   return `<button class="pcard ${left!==null&&left<=0?'out':''}" style="--i:${i}" data-act="product" data-pid="${esc(p.id)}">
-    <div class="pimg">${p.images?.[0]?`<img src="${esc(img(p.images[0],520))}" crossorigin="anonymous" loading="lazy" alt="${esc(p.title)}">`:'<div class="ph">S</div>'}${badge}${sale}</div>
+    <div class="pimg">${p.images?.[0]?`<img src="${esc(img(p.images[0],520))}"${phAttr(p.images[0])} crossorigin="anonymous" loading="lazy" alt="${esc(p.title)}">`:'<div class="ph">S</div>'}${badge}${sale}</div>
     <div class="pinfo"><div class="pname">${esc(p.title)}</div><div class="pprice">${lo!==hi?'from ':''}${LE(lo)}${cmp&&cmp>lo?`<s>${LE(cmp)}</s>`:''}</div>
     <div class="sw">${vs.map(x=>`<i class="dot" style="background:${swatch(x.color)}" title="${esc(x.color)}"></i>`).join('')}</div></div></button>`;
 }
 function vSell(){
   const ev=activeEvent();if(!ev)S.sellMode='all';
   let list;
-  if(S.sellMode==='bazar'&&ev){list=[...new Set(ev.stock.map(s=>s.productId))].map(productById).filter(Boolean)}
+  if(S.sellMode==='bazar'&&ev){list=[...new Set(ev.stock.map(s=>s.productId))].map(productById).filter(p=>p&&!(p.removed&&p.source==='manual'))}
   else list=products();
   return `
   <div class="eyebrow rise">${ev?`<span class="live"><i></i>${esc(ev.name)}</span>`:'Point of sale'}</div>
   <h1 class="title rise" style="--i:1">New <em>sale</em></h1>
   ${ev?`<div class="seg rise" style="--i:2"><button class="${S.sellMode==='bazar'?'on':''}" data-act="mode" data-mode="bazar">Bazar pieces</button><button class="${S.sellMode==='all'?'on':''}" data-act="mode" data-mode="all">All products</button></div>`:''}
-  ${list.length?`<div class="grid">${list.map((p,i)=>cardHTML(p,ev,i)).join('')}</div>`:`<div class="empty"><div class="serif">No products yet</div>Open settings to sync from sisieseg.com or add a product.</div>`}`;
+  ${list.length?`<div class="grid">${list.map((p,i)=>cardHTML(p,ev,i)).join('')}</div>`:`<div class="empty"><div class="serif">No items yet</div>Add your first item and it will show here, ready to sell.</div>`}
+  <button class="cta ghost rise" style="--i:3;margin-top:20px" data-act="item-new">${ic('plus')} Add an item</button>`;
 }
 
 function orderRow(o){
@@ -818,7 +916,7 @@ function vBazar(){
   <div class="btn-row rise" style="--i:7;margin-top:10px">${sel.closed||!isLive?`<button class="cta ghost" data-act="bz-reopen" data-id="${sel.id}">${ic('flag')} Make live</button>`:`<button class="cta soft-danger" data-act="bz-end" data-id="${sel.id}">${ic('flag')} End bazar</button>`}<button class="cta ghost" data-act="bz-new">${ic('plus')} New bazar</button></div>`;
 }
 
-const VIEWS={home:vHome,sell:vSell,orders:vOrders,bazar:vBazar};
+const VIEWS={home:vHome,sell:vSell,orders:vOrders,items:vItems,bazar:vBazar};
 function render(quiet){
   const el=$('#view');el.classList.toggle('quiet',!!quiet);
   el.innerHTML=VIEWS[S.view]();
@@ -826,9 +924,10 @@ function render(quiet){
   $$('#dock button').forEach(b=>b.classList.toggle('on',b.dataset.view===S.view));
   animateCounts(el,quiet);imgFade(el);renderBadges();
   const q=$('#oq');if(q)q.addEventListener('input',()=>{S.oq=q.value;$('#olist').innerHTML=ordersList()});
+  const iq=$('#iq');if(iq)iq.addEventListener('input',()=>{S.iq=iq.value;$('#ilist').innerHTML=itemsList();imgFade($('#ilist'))});
 }
 function renderDock(){
-  const it=[['home','home','Home'],['sell','bag','Sell'],['orders','receipt','Orders'],['bazar','store','Bazar']];
+  const it=[['home','home','Home'],['sell','bag','Sell'],['orders','receipt','Orders'],['items','tag','Items'],['bazar','store','Bazar']];
   $('#dock').innerHTML=it.map(([k,i,l])=>`<button data-act="nav" data-view="${k}">${ic(i)}<span>${l}</span>${k==='sell'?'<span class="bdg" id="bagBdg" hidden></span>':''}${k==='orders'?'<span class="bdg q" id="qBdg" hidden></span>':''}</button>`).join('');
   $('#setBtn').innerHTML=ic('sliders');
 }
@@ -850,7 +949,7 @@ function openProduct(pid){
   let color=(vs.find(avail)||vs[0]).color,qty=1;
   const imgs=[...(p.images||[])];vs.forEach(x=>{if(x.image&&!imgs.includes(x.image))imgs.push(x.image)});
   const sh=openSheet(`
-    <div class="gal" id="gal">${imgs.length?imgs.map(u=>`<img src="${esc(img(u,800))}" crossorigin="anonymous" alt="">`).join(''):'<div class="ph">S</div>'}</div>
+    <div class="gal" id="gal">${imgs.length?imgs.map(u=>`<img src="${esc(img(u,800))}"${phAttr(u)} crossorigin="anonymous" alt="">`).join(''):'<div class="ph">S</div>'}</div>
     <div class="sh-head" style="margin:18px 0 0"><div><div class="eyebrow" style="margin:0">${esc(p.type||'Sisies')}</div><div class="sh-title" style="margin-top:6px">${esc(p.title)}</div><div class="ps-price" id="psPrice"></div></div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
     <div class="field" style="margin-top:18px"><label>Colour</label><div class="chips wrap" id="psColors"></div></div>
     <div class="ps-row"><div><span class="lbl">Quantity</span><div class="stepper"><button data-q="-1" aria-label="Less">−</button><span id="psQty">1</span><button data-q="1" aria-label="More">+</button></div></div><div class="ps-left" id="psLeft"></div></div>
@@ -962,7 +1061,7 @@ async function drawReceipt(o){
   const SER='"Cormorant Garamond", Georgia, serif',SAN='Manrope, "Segoe UI", Arial, sans-serif';
   try{await Promise.all([`500 80px ${SER}`,`600 60px ${SER}`,`italic 500 50px ${SER}`,`700 30px ${SAN}`,`500 24px ${SAN}`].map(fn=>document.fonts.load(fn)))}catch(e){}
   const W=1080,M=40,P=112,cx=W/2,s=settings();
-  const [logo,...thumbs]=await Promise.all([loadImg('logo.png'),...(o.items||[]).map(i=>loadImg(i.image?img(i.image,240):null))]);
+  const [logo,...thumbs]=await Promise.all([loadImg('logo.png'),...(o.items||[]).map(async i=>loadImg(i.image?await imgReady(i.image,240):null))]);
   const c=document.createElement('canvas');c.width=W;c.height=2400+(o.items||[]).length*180;const x=c.getContext('2d');
   let y=130;
   if(logo){const lw=560,lh=logo.height*lw/logo.width;x.drawImage(logo,cx-lw/2,y,lw,lh);y+=lh+34}
@@ -1147,10 +1246,8 @@ function openSettings(){
   const s=settings(),cat=catalog();const ps=cat.products.filter(p=>!p.removed);
   const sh=openSheet(`
     <div class="sh-head"><div class="sh-title">Settings</div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
-    <div class="sec-head" style="margin-top:6px"><div class="sec-title">Products</div><span class="muted" style="font-size:12px">Synced ${ago(cat.syncedAt)}</span></div>
-    <button class="cta ghost" id="stSync">${ic('sync')} Sync from sisieseg.com</button>
-    <div class="card" style="margin-top:12px;padding:4px 16px">${ps.map(p=>`<button class="row" data-pe="${esc(p.id)}">${thumbHTML(p.images?.[0])}<div class="mid"><div class="t">${esc(p.title)}</div><div class="s">${variantsOf(p).map(x=>esc(x.color)).join(' · ')}</div></div><div class="amt" style="font-size:18px">${fmt(basePrice(p))}<small>${p.hidden?'hidden':p.priceOverride!=null&&p.priceOverride!==''?'custom price':p.source==='manual'?'manual':'LE'}</small></div></button>`).join('')}</div>
-    <button class="cta ghost mt" id="stAdd">${ic('plus')} Add a product</button>
+    <div class="sec-head" style="margin-top:6px"><div class="sec-title">Items</div><span class="muted" style="font-size:12px">${ps.length} items · synced ${ago(cat.syncedAt)}</span></div>
+    <button class="cta ghost" id="stItems">${ic('tag')} Add and edit items</button>
     <div class="sec-head"><div class="sec-title">Receipt</div></div>
     <div class="field"><label>Store policy</label><textarea class="inp" id="stPol">${esc(s.policy||'')}</textarea></div>
     <div class="field"><label>Thank-you line</label><input class="inp" id="stThx" value="${esc(s.thanks||'')}"></div>
@@ -1160,36 +1257,151 @@ function openSettings(){
     <div class="btn-row"><button class="cta ghost" id="stPin">${ic('lock')} ${s.pinHash?'Change PIN':'Set PIN'}</button><button class="cta ghost" id="stLock">${ic('lock')} Lock now</button></div>
     <div class="foot-note">Sisies Boutique Studio v2 · saved on this phone and in the cloud</div>`,
     {onClose:()=>{const pol=$('#stPol',sh)?.value,thx=$('#stThx',sh)?.value;const cur=settings();if(pol!==undefined&&(pol!==cur.policy||thx!==cur.thanks))Store.set(K.settings,{...cur,policy:pol,thanks:thx})}});
-  $('#stSync',sh).onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.innerHTML=`<span class="spin" style="width:18px;height:18px"></span> Syncing…`;await syncCatalog(false);openSettings()};
-  sh.addEventListener('click',e=>{const b=e.target.closest('[data-pe]');if(b)openProductEdit(b.dataset.pe)});
-  $('#stAdd',sh).onclick=()=>openProductEdit(null);
+  $('#stItems',sh).onclick=()=>{closeSheet();S.view='items';window.scrollTo({top:0});render()};
   $('#stWa',sh).onchange=e=>{setWaDevice(e.target.checked);toast(e.target.checked?'✦ This phone now sends receipts':'This phone will only queue receipts');render(true)};
   $('#stPin',sh).onclick=()=>{closeSheet(true);Lock.show('create',true)};
   $('#stLock',sh).onclick=()=>{closeSheet(true);sessionStorage.removeItem('sisies_unlocked');Lock.show(settings().pinHash?'enter':'create')};
 }
-function openProductEdit(pid){
-  const p=pid?productById(pid):null;const manual=!p||p.source==='manual';
-  const base=p?(p.variants?.[0]?.price??0):'';
-  const extra=p?(manual?variantsOf(p).map(x=>x.color):(p.extraColors||[])).join(', '):'';
+/* =====================================================================
+   Items — add, edit, hide and remove what you sell
+   ===================================================================== */
+const isMine=p=>p.source==='manual';
+function itemTag(p){return p.removed?'removed':p.hidden?'hidden':isMine(p)?'added here':p.priceOverride!=null&&p.priceOverride!==''?'custom price':'website'}
+function itemRow(p){
+  const sub=[p.type,variantsOf(p).map(x=>x.color).join(' · ')].filter(Boolean).map(esc).join(' · ');
+  return `<button class="row ${p.hidden||p.removed?'dim':''}" data-act="item" data-pid="${esc(p.id)}">${thumbHTML(p.images?.[0])}<div class="mid"><div class="t">${esc(p.title)}</div><div class="s">${sub}</div></div><div class="amt" style="font-size:18px">${fmt(basePrice(p))}<small>${itemTag(p)}</small></div></button>`;
+}
+function itemsList(){
+  const q=S.iq.trim().toLowerCase();const all=catalog().products;
+  let list=S.if==='removed'?all.filter(p=>p.removed&&isMine(p)):all.filter(p=>!p.removed);
+  if(S.if==='manual')list=list.filter(isMine);
+  if(S.if==='web')list=list.filter(p=>!isMine(p));
+  if(S.if==='hidden')list=list.filter(p=>p.hidden);
+  if(q)list=list.filter(p=>[p.title,p.type,...variantsOf(p).map(x=>x.color)].join(' ').toLowerCase().includes(q));
+  // Newest items you added come first, then the website items.
+  list=[...list.filter(isMine).reverse(),...list.filter(p=>!isMine(p))];
+  if(!list.length)return `<div class="empty"><div class="serif">${S.if==='removed'?'Nothing removed':'No items here'}</div>${q?'Try a different search.':S.if==='manual'?'Tap “Add an item” to add your first one.':''}</div>`;
+  return `<div class="card" style="padding:4px 16px">${list.map(itemRow).join('')}</div>`;
+}
+function vItems(){
+  const cat=catalog(),all=cat.products.filter(p=>!p.removed),mine=all.filter(isMine).length,gone=cat.products.filter(p=>p.removed&&isMine(p)).length;
+  if(S.if==='removed'&&!gone)S.if='all';
+  const fs=[['all','All'],['manual','Added here'],['web','Website'],['hidden','Hidden'],...(gone?[['removed','Removed']]:[])];
+  return `
+  <div class="eyebrow rise">${all.length} item${all.length===1?'':'s'} · ${mine} added here</div>
+  <h1 class="title rise" style="--i:1">Your <em>items</em></h1>
+  <div class="rise" style="--i:2;margin-top:18px"><button class="cta bronze" data-act="item-new">${ic('plus')} Add an item</button></div>
+  <label class="search rise" style="--i:2">${ic('search')}<input id="iq" type="search" placeholder="Search name, type or colour" value="${esc(S.iq)}"></label>
+  <div class="chips rise" style="--i:2">${fs.map(([k,l])=>`<button class="chip ${S.if===k?'on':''}" data-act="ifilter" data-f="${k}">${l}</button>`).join('')}</div>
+  <div id="ilist" class="rise" style="--i:3;margin-top:8px">${itemsList()}</div>
+  <div class="sec-sub rise" style="--i:4">Website items come from sisieseg.com (last synced ${ago(cat.syncedAt)}). You can change their price in the app, add colours or hide them. Items you add here stay in the app only.</div>
+  <button class="cta ghost mt rise" style="--i:4" data-act="item-sync">${ic('sync')} Sync from sisieseg.com</button>`;
+}
+
+const MAX_PHOTOS=6;
+function itemDraft(p){
+  if(!p)return {title:'',type:'',images:[],price:'',was:'',colors:[],extra:'',hidden:false};
+  const mine=isMine(p);
+  const base=mine?(p.price??p.variants?.[0]?.price??0):(p.variants?.[0]?.price??0);
+  const vs=(p.variants||[]).filter(v=>!(mine&&v.color==='One colour'));
+  return {title:p.title||'',type:p.type||'',images:[...(p.images||[])],hidden:!!p.hidden,
+    price:mine?base:(p.priceOverride??''),was:mine?(compareAt(p)??''):'',
+    colors:mine?vs.map(v=>({id:v.id,color:v.color,price:+v.price!==+base?v.price:''})):[],
+    extra:mine?'':(p.extraColors||[]).join(', ')};
+}
+function openItemEdit(pid,draft){
+  const p=pid?productById(pid):null;const mine=!p||isMine(p);
+  const w=draft||itemDraft(p);
+  const webBase=p&&!mine?(p.variants?.[0]?.price??0):0;
+  const types=[...new Set(catalog().products.map(x=>(x.type||'').trim()).filter(Boolean))].sort();
   const sh=openSheet(`
-    <div class="sh-head"><div class="sh-title">${p?esc(p.title):'New <em>product</em>'}</div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
-    ${manual?`<div class="field"><label>Name</label><input class="inp" id="peT" value="${esc(p?.title||'')}" placeholder="e.g. Linen Set"></div>`:`<p class="muted" style="margin:-4px 0 16px">From sisieseg.com · website price ${LE(base)}</p>`}
-    <div class="field"><label>${manual?'Price (LE)':'Price in the app (leave empty to use website price)'}</label><input class="inp" id="peP" type="number" inputmode="decimal" min="0" value="${manual?esc(base):esc(p.priceOverride??'')}" placeholder="${manual?'0':fmt(base)}"></div>
-    <div class="field"><label>${manual?'Colours (comma separated)':'Extra colours (comma separated)'}</label><input class="inp" id="peC" value="${esc(extra)}" placeholder="e.g. Burgundy, Black"></div>
-    ${p?`<label class="toggle"><span>Hide from the sell screen</span><span class="switch"><input type="checkbox" id="peH" ${p.hidden?'checked':''}><i></i></span></label>`:''}
-    <button class="cta bronze" id="peS">Save</button>
-    <button class="cta ghost mt" id="peBack">Back to settings</button>`);
-  $('#peBack',sh).onclick=()=>openSettings();
-  $('#peS',sh).onclick=()=>{
-    const cat=catalog();const price=$('#peP',sh).value;const cols=$('#peC',sh).value.split(',').map(x=>x.trim()).filter(Boolean);
-    let list=cat.products;
-    if(manual){const t=$('#peT',sh).value.trim();if(!t){toast('Give the product a name');return}
-      const np={id:p?.id||'m-'+uid(),title:t,handle:'',type:'',images:p?.images||[],source:'manual',hidden:!!$('#peH',sh)?.checked,priceOverride:null,extraColors:[],
-        variants:(cols.length?cols:['One colour']).map(c=>({id:'m-'+uid(),color:c,price:+price||0,compareAt:null,available:true,image:null}))};
-      list=p?list.map(x=>x.id===p.id?np:x):[...list,np];}
-    else list=list.map(x=>x.id===p.id?{...x,priceOverride:price===''?null:+price,extraColors:cols,hidden:!!$('#peH',sh)?.checked}:x);
-    Store.set(K.catalog,{...cat,products:list});toast('Product saved');openSettings();if(S.view==='sell')render(true);
+    <div class="sh-head"><div class="sh-title">${p?esc(p.title):'New <em>item</em>'}</div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
+    ${p?.removed?`<div class="note">This item was removed. Put it back to sell it again.</div>`:''}
+    <div class="field"><label>Photos</label><div class="ph-strip" id="ieImgs"></div>
+      ${mine?`<small class="hint2">Tap a photo to make it the cover. You can add up to ${MAX_PHOTOS}.</small><input type="file" id="ieFile" accept="image/*" multiple hidden>`:`<small class="hint2">Photos come from sisieseg.com.</small>`}</div>
+    ${mine?`<div class="field"><label>Name</label><input class="inp" id="ieT" value="${esc(w.title)}" placeholder="e.g. Linen Set" autocomplete="off"></div>
+    <div class="field"><label>Type</label><input class="inp" id="ieY" value="${esc(w.type)}" placeholder="e.g. Set, Jacket, Top" list="ieTypes" autocomplete="off"><datalist id="ieTypes">${types.map(t=>`<option value="${esc(t)}">`).join('')}</datalist></div>
+    <div class="two"><div class="field"><label>Price (LE)</label><input class="inp" id="ieP" type="number" inputmode="decimal" min="0" value="${esc(w.price)}" placeholder="0"></div>
+      <div class="field"><label>Was (optional)</label><input class="inp" id="ieW" type="number" inputmode="decimal" min="0" value="${esc(w.was)}" placeholder="Shows a sale tag"></div></div>
+    <div class="field"><label>Colours</label>
+      <div class="col-head" id="ieCH"><span></span><span>Colour</span><span>Own price</span><span></span></div>
+      <div id="ieCols"></div>
+      <button class="add-link" id="ieCA">${ic('plus')} Add a colour</button>
+      <small class="hint2">Leave “Own price” empty to use the main price. No colours means one colour only.</small></div>`
+    :`<p class="muted" style="margin:-4px 0 16px">From sisieseg.com · website price ${LE(webBase)}${p.type?' · '+esc(p.type):''}</p>
+    <div class="field"><label>Price in the app</label><input class="inp" id="ieP" type="number" inputmode="decimal" min="0" value="${esc(w.price)}" placeholder="${fmt(webBase)} (website price)"><small class="hint2">Leave empty to use the website price.</small></div>
+    <div class="field"><label>Website colours</label><div class="chips wrap">${(p.variants||[]).map(v=>`<span class="chip"><i class="dot" style="background:${swatch(v.color)}"></i>${esc(v.color)}</span>`).join('')||'<span class="muted">None</span>'}</div></div>
+    <div class="field"><label>Extra colours (comma separated)</label><input class="inp" id="ieX" value="${esc(w.extra)}" placeholder="e.g. Burgundy, Black"></div>`}
+    <label class="toggle"><span>Hide from the sell screen</span><span class="switch"><input type="checkbox" id="ieH" ${w.hidden?'checked':''}><i></i></span></label>
+    <button class="cta bronze" id="ieS">${p?.removed?'Save and put back':p?'Save changes':'Add item'}</button>
+    ${p&&mine?`<div class="btn-row mt"><button class="cta ghost" id="ieD">${ic('copy')} Duplicate</button>${p.removed?`<button class="cta ghost" id="ieR">${ic('undo')} Put back</button>`:`<button class="cta soft-danger" id="ieX2">${ic('trash')} Remove</button>`}</div>`:''}`);
+
+  const read=()=>{if(mine){w.title=$('#ieT',sh).value;w.type=$('#ieY',sh).value;w.price=$('#ieP',sh).value;w.was=$('#ieW',sh).value;
+      $$('[data-ci]',sh).forEach(r=>{const c=w.colors[+r.dataset.ci];if(!c)return;c.color=$('[data-cf="color"]',r).value;c.price=$('[data-cf="price"]',r).value})}
+    else{w.price=$('#ieP',sh).value;w.extra=$('#ieX',sh).value}
+    w.hidden=$('#ieH',sh).checked;return w};
+  let adding=0;
+  const drawImgs=()=>{
+    const tiles=w.images.map((u,i)=>`<div class="ph-tile">${mine?`<button data-cover="${i}" style="display:block;width:100%;height:100%" aria-label="Make cover">`:''}<img src="${esc(img(u,300))}"${phAttr(u)} crossorigin="anonymous" alt="">${mine?'</button>':''}${i===0?'<span class="cv">Cover</span>':''}${mine?`<button class="rm" data-rmimg="${i}" aria-label="Remove photo">×</button>`:''}</div>`).join('');
+    const busy=[...Array(adding)].map(()=>`<div class="ph-add"><span class="spin"></span></div>`).join('');
+    const add=mine&&w.images.length+adding<MAX_PHOTOS?`<button class="ph-add" id="iePick">${ic('camera')}<span>Add photo</span></button>`:'';
+    $('#ieImgs',sh).innerHTML=tiles+busy+add||'<span class="muted">No photos</span>';
   };
+  const drawCols=()=>{if(!mine)return;
+    $('#ieCH',sh).hidden=!w.colors.length;
+    $('#ieCols',sh).innerHTML=w.colors.map((c,i)=>`<div class="col-row" data-ci="${i}"><i class="dot" style="background:${swatch(c.color)}"></i><input class="inp" data-cf="color" value="${esc(c.color)}" placeholder="e.g. Beige" autocomplete="off"><input class="inp" data-cf="price" type="number" inputmode="decimal" min="0" value="${esc(c.price)}" placeholder="${esc(w.price||'—')}"><button class="rm" data-rmcol="${i}" aria-label="Remove colour">×</button></div>`).join('');
+  };
+  drawImgs();drawCols();
+
+  if(mine){
+    const file=$('#ieFile',sh);
+    $('#ieImgs',sh).addEventListener('click',e=>{
+      if(e.target.closest('#iePick')){file.click();return}
+      const r=e.target.closest('[data-rmimg]');if(r){w.images.splice(+r.dataset.rmimg,1);drawImgs();return}
+      const c=e.target.closest('[data-cover]');if(c&&+c.dataset.cover>0){const [u]=w.images.splice(+c.dataset.cover,1);w.images.unshift(u);drawImgs();toast('Cover photo changed')}
+    });
+    file.onchange=async()=>{
+      const fs=[...file.files].slice(0,MAX_PHOTOS-w.images.length-adding);file.value='';if(!fs.length)return;
+      adding+=fs.length;drawImgs();
+      for(const f of fs){try{w.images.push(await Photos.add(f))}catch(e){console.warn(e);toast('Could not use one of those photos')}adding--;drawImgs()}
+    };
+    $('#ieCA',sh).onclick=()=>{read();w.colors.push({id:null,color:'',price:''});drawCols();const ins=$$('[data-cf="color"]',sh);ins[ins.length-1]?.focus()};
+    $('#ieCols',sh).addEventListener('click',e=>{const b=e.target.closest('[data-rmcol]');if(!b)return;read();w.colors.splice(+b.dataset.rmcol,1);drawCols()});
+    $('#ieCols',sh).addEventListener('input',e=>{if(e.target.dataset.cf!=='color')return;const d=e.target.closest('.col-row')?.querySelector('.dot');if(d)d.style.background=swatch(e.target.value)});
+    $('#ieP',sh).addEventListener('input',e=>$$('[data-cf="price"]',sh).forEach(x=>x.placeholder=e.target.value||'—'));
+  }
+
+  $('#ieS',sh).onclick=()=>{
+    if(adding){toast('Wait a moment, the photos are still being added');return}
+    read();const cat=catalog();const now=new Date().toISOString();let list=cat.products;
+    if(mine){
+      const title=w.title.trim();if(!title){toast('Give the item a name');$('#ieT',sh).focus();return}
+      if(w.price===''||!(+w.price>=0)){toast('Add a price');$('#ieP',sh).focus();return}
+      const base=+w.price,was=w.was===''?null:+w.was;
+      if(was!==null&&!(was>base)){toast('The “was” price should be higher than the price');$('#ieW',sh).focus();return}
+      const seen=new Set();const cols=w.colors.map(c=>({...c,color:c.color.trim()})).filter(c=>c.color&&!seen.has(c.color.toLowerCase())&&seen.add(c.color.toLowerCase()));
+      const one=p?.variants?.find(v=>v.color==='One colour');
+      const variants=(cols.length?cols:[{id:one?.id||null,color:'One colour',price:''}]).map(c=>({id:c.id||'m-'+uid(),color:c.color,price:c.price===''||c.price==null?base:Math.max(0,+c.price),compareAt:was,available:true,image:null}));
+      const np={...(p||{}),id:p?.id||'m-'+uid(),title,handle:'',type:w.type.trim(),images:w.images,source:'manual',hidden:w.hidden,priceOverride:null,extraColors:[],
+        price:base,variants,removed:false,createdAt:p?.createdAt||now,updatedAt:now};
+      delete np.removedAt;
+      list=p?list.map(x=>x.id===p.id?np:x):[...list,np];
+    }else{
+      const cols=w.extra.split(',').map(x=>x.trim()).filter(Boolean);
+      list=list.map(x=>x.id===p.id?{...x,priceOverride:w.price===''?null:Math.max(0,+w.price),extraColors:cols,hidden:w.hidden,updatedAt:now}:x);
+    }
+    Store.set(K.catalog,{...cat,products:list});closeSheet();render(true);toast(p?'Item saved':`✦ ${esc(w.title.trim())} added`);
+  };
+  const dup=$('#ieD',sh);if(dup)dup.onclick=()=>{read();const d=JSON.parse(JSON.stringify(w));d.title=(d.title.trim()||p.title)+' (copy)';d.colors.forEach(c=>c.id=null);openItemEdit(null,d);toast('Copy ready — change what you need and add it')};
+  const rmv=$('#ieX2',sh);if(rmv)rmv.onclick=async()=>{read();const kept=JSON.parse(JSON.stringify(w));
+    if(!await confirmSheet({title:'Remove this item?',msg:`<b>${esc(p.title)}</b> will leave the sell screen and the item list. Past orders and bazar reports keep it, and you can put it back from “Removed”.`,ok:'Remove item',danger:true})){openItemEdit(pid,kept);return}
+    const cat=catalog();const now=new Date().toISOString();
+    Store.set(K.catalog,{...cat,products:cat.products.map(x=>x.id===p.id?{...x,removed:true,removedAt:now,updatedAt:now}:x)});
+    S.bag=S.bag.filter(b=>String(b.productId)!==String(p.id));saveBag();
+    render(true);toast('Item removed');};
+  const back=$('#ieR',sh);if(back)back.onclick=()=>{const cat=catalog();const now=new Date().toISOString();
+    Store.set(K.catalog,{...cat,products:cat.products.map(x=>{if(x.id!==p.id)return x;const y={...x,removed:false,updatedAt:now};delete y.removedAt;return y})});
+    closeSheet();render(true);toast(`✦ ${esc(p.title)} is back`)};
 }
 
 /* =====================================================================
@@ -1228,6 +1440,10 @@ const ACT={
   order:d=>openOrder(d.id),
   ofilter:d=>{S.of=d.f;$$('[data-act="ofilter"]').forEach(b=>b.classList.toggle('on',b.dataset.f===d.f));$('#olist').innerHTML=ordersList()},
   settings:()=>openSettings(),
+  item:d=>openItemEdit(d.pid),
+  'item-new':()=>openItemEdit(null),
+  'item-sync':async(d,b)=>{b.disabled=true;b.innerHTML=`<span class="spin" style="width:18px;height:18px"></span> Syncing…`;await syncCatalog(false);render(true)},
+  ifilter:d=>{S.if=d.f;$$('[data-act="ifilter"]').forEach(x=>x.classList.toggle('on',x.dataset.f===d.f));$('#ilist').innerHTML=itemsList();imgFade($('#ilist'))},
   'go-bazar':()=>{S.view='bazar';window.scrollTo({top:0});render()},
   'bz-sel':d=>{S.bz=d.id;render()},
   'bz-edit':d=>openBazarEdit(d.id),
@@ -1237,17 +1453,18 @@ const ACT={
   'bz-reopen':d=>reopenBazar(d.id)
 };
 document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(!a)return;const fn=ACT[a.dataset.act];if(fn){e.preventDefault();fn(a.dataset,a,e)}});
-window.addEventListener('online',()=>{setSync();Store.flush()});
+window.addEventListener('online',()=>{setSync();Store.flush();Photos.flush()});
 window.addEventListener('offline',setSync);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&navigator.onLine)Store.pull().then(ch=>{if(ch)onRemote()}).catch(()=>{})});
 
 async function boot(){
   const t0=Date.now();
   renderDock();Lock.init();Store.init();
+  await Photos.init();
   try{await Store.pull()}catch(e){console.warn('Cloud unreachable, using saved data',e)}
   migrate();seed();
   if(!activeEvent())S.sellMode='all';
-  render();Store.flush();
+  render();Store.flush();Photos.flush();
   await sleep(Math.max(0,2000-(Date.now()-t0)));
   $('#splash').classList.add('hide');setTimeout(()=>$('#splash')?.remove(),1000);
   checkLock();
