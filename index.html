@@ -331,7 +331,9 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .ph-tile .cv{position:absolute;left:5px;bottom:5px;font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;background:rgba(255,253,249,.92);color:var(--ink);padding:3px 6px;border-radius:99px}
 .ph-add{flex:0 0 auto;width:84px;height:106px;border-radius:16px;border:1.5px dashed var(--bronze);background:var(--paper2);color:var(--bronze-d);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:800;text-align:center;line-height:1.2}
 .ph-add .spin{width:20px;height:20px}
-.col-head,.col-row{display:grid;grid-template-columns:16px 1fr 96px 30px;gap:8px;align-items:center}
+.col-head,.col-row{display:grid;grid-template-columns:16px 1fr 78px 62px 26px;gap:7px;align-items:center}
+.col-head.q,.col-row.q{grid-template-columns:16px 1fr 90px}
+.col-row .inp{min-width:0}
 .col-head{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);padding-bottom:6px}
 .col-row{margin-bottom:8px}
 .col-row .inp{padding:11px 12px}
@@ -725,8 +727,20 @@ const itemMatches=(i,e,ev)=>String(i.productId)===e.productId&&(e.color?sameColo
   :!(ev&&ev.stock.some(s=>s!==e&&s.productId===e.productId&&s.color&&sameColor(s.color,i.color))));
 function soldFor(ev,e,orders){return (orders||liveOrders()).filter(o=>o.eventId===ev.id).reduce((s,o)=>s+(o.items||[]).filter(i=>itemMatches(i,e,ev)).reduce((a,i)=>a+(+i.qty||0),0),0)}
 const bagFor=(e,ev)=>S.bag.filter(b=>itemMatches(b,e,ev)).reduce((s,b)=>s+b.qty,0);
-function colorLeft(ev,p,color){const e=entryFor(ev,p.id,color);if(!e)return null;return (+e.start||0)-soldFor(ev,e)-bagFor(e,ev)}
-function productLeft(ev,p){if(!ev)return null;const es=ev.stock.filter(s=>s.productId===String(p.id));if(!es.length)return null;return es.reduce((s,e)=>s+(+e.start||0)-soldFor(ev,e)-bagFor(e,ev),0)}
+/* Shop stock: p.stock = {colour (lower case): {n, at}} — "n pieces on hand at time at".
+   What's left = n − pieces sold since then (any order, bazar or not) − pieces in the bag. */
+const ckey=c=>(c||'').toLowerCase().trim();
+function soldSince(p,color,at){return liveOrders().filter(o=>(o.createdAt||'')>=(at||'')).reduce((s,o)=>s+(o.items||[]).filter(i=>String(i.productId)===String(p.id)&&sameColor(i.color,color)).reduce((a,i)=>a+(+i.qty||0),0),0)}
+function stockLeft(p,color,withBag=true){
+  const e=p?.stock?.[ckey(color)];if(!e||e.n===null||e.n===undefined||e.n==='')return null;
+  let l=(+e.n||0)-soldSince(p,color,e.at);
+  if(withBag)l-=S.bag.filter(b=>String(b.productId)===String(p.id)&&sameColor(b.color,color)).reduce((s,b)=>s+(+b.qty||0),0);
+  return l;
+}
+function stockTotal(p,withBag=true){const ls=variantsOf(p).map(x=>stockLeft(p,x.color,withBag)).filter(x=>x!==null);return ls.length?ls.reduce((a,b)=>a+b,0):null}
+// A bazar's own stock line wins; otherwise the shop stock counts.
+function colorLeft(ev,p,color){const e=entryFor(ev,p.id,color);if(!e)return stockLeft(p,color);return (+e.start||0)-soldFor(ev,e)-bagFor(e,ev)}
+function productLeft(ev,p){const es=ev?ev.stock.filter(s=>s.productId===String(p.id)):[];if(!es.length)return stockTotal(p);return es.reduce((s,e)=>s+(+e.start||0)-soldFor(ev,e)-bagFor(e,ev),0)}
 function eventStats(ev){
   const os=liveOrders().filter(o=>o.eventId===ev.id);
   const rows=ev.stock.map(e=>{const p=productById(e.productId);const sold=soldFor(ev,e,os);return {e,p,sold,left:(+e.start||0)-sold}});
@@ -960,7 +974,7 @@ function openProduct(pid){
     if(l!==null&&qty>l)qty=Math.max(1,l);
     $('#psPrice',sh).innerHTML=`${LE(price)}${cmp&&cmp>price?`<s>${LE(cmp)}</s>`:''}`;
     $('#psQty',sh).textContent=qty;
-    const pl=$('#psLeft',sh);pl.className='ps-left'+(l!==null&&l<=3?' low':'');pl.textContent=l===null?'':l<=0?'Sold out':`${l} left${ev?' at the bazar':''}`;
+    const pl=$('#psLeft',sh);pl.className='ps-left'+(l!==null&&l<=3?' low':'');pl.textContent=l===null?'':l<=0?'Sold out':`${l} left${entryFor(ev,p.id,color)?' at the bazar':''}`;
     const add=$('#psAdd',sh);add.disabled=l!==null&&l<=0;add.innerHTML=`${ic('bag')} Add to bag · ${LE(price*qty)}`;
   };
   upd();
@@ -1234,7 +1248,7 @@ async function syncCatalog(silent){
     const web=(d.products||[]).map(p=>{const o=old.get(String(p.id))||{};return {id:String(p.id),title:p.title,handle:p.handle,type:p.product_type||'',
       images:(p.images||[]).slice(0,6).map(i=>i.src.split('?')[0]),
       variants:(p.variants||[]).map(x=>({id:String(x.id),color:x.option1||'One colour',price:+x.price,compareAt:x.compare_at_price?+x.compare_at_price:null,available:x.available,image:x.featured_image?x.featured_image.src.split('?')[0]:null})),
-      source:'web',hidden:!!o.hidden,priceOverride:o.priceOverride??null,extraColors:o.extraColors||[]}});
+      source:'web',hidden:!!o.hidden,priceOverride:o.priceOverride??null,extraColors:o.extraColors||[],stock:o.stock||null}});
     const gone=cur.products.filter(p=>p.source==='web'&&!web.some(w=>w.id===String(p.id))).map(p=>({...p,removed:true}));
     Store.set(K.catalog,{syncedAt:new Date().toISOString(),products:[...web,...gone,...cur.products.filter(p=>p.source==='manual')]});
     if(!silent)toast(`✦ ${web.length} products synced from sisieseg.com`);
@@ -1268,7 +1282,8 @@ function openSettings(){
 const isMine=p=>p.source==='manual';
 function itemTag(p){return p.removed?'removed':p.hidden?'hidden':isMine(p)?'added here':p.priceOverride!=null&&p.priceOverride!==''?'custom price':'website'}
 function itemRow(p){
-  const sub=[p.type,variantsOf(p).map(x=>x.color).join(' · ')].filter(Boolean).map(esc).join(' · ');
+  const t=stockTotal(p,false);const qn=t===null?'':t<=0?'Out of stock':t+' in stock';
+  const sub=[qn,p.type,variantsOf(p).map(x=>x.color).join(' · ')].filter(Boolean).map(esc).join(' · ');
   return `<button class="row ${p.hidden||p.removed?'dim':''}" data-act="item" data-pid="${esc(p.id)}">${thumbHTML(p.images?.[0])}<div class="mid"><div class="t">${esc(p.title)}</div><div class="s">${sub}</div></div><div class="amt" style="font-size:18px">${fmt(basePrice(p))}<small>${itemTag(p)}</small></div></button>`;
 }
 function itemsList(){
@@ -1299,14 +1314,24 @@ function vItems(){
 }
 
 const MAX_PHOTOS=6;
+// Builds the stock map from the form. A count you didn't touch keeps its old start time, so past sales still count against it.
+function newStock(p,rows,now){
+  const out={};
+  rows.forEach(c=>{const k=ckey(c.color);if(!k||c.qty===''||c.qty==null)return;const n=Math.max(0,Math.floor(+c.qty));
+    const old=p?.stock?.[k];
+    out[k]=old&&c.key0===k&&c.qty0!==null&&n===+c.qty0?old:{n,at:now};});
+  return Object.keys(out).length?out:null;
+}
 function itemDraft(p){
-  if(!p)return {title:'',type:'',images:[],price:'',was:'',colors:[],extra:'',hidden:false};
+  if(!p)return {title:'',type:'',images:[],price:'',was:'',colors:[],extra:'',hidden:false,qty:'',qty0:null,wq:[]};
   const mine=isMine(p);
   const base=mine?(p.price??p.variants?.[0]?.price??0):(p.variants?.[0]?.price??0);
   const vs=(p.variants||[]).filter(v=>!(mine&&v.color==='One colour'));
   return {title:p.title||'',type:p.type||'',images:[...(p.images||[])],hidden:!!p.hidden,
     price:mine?base:(p.priceOverride??''),was:mine?(compareAt(p)??''):'',
-    colors:mine?vs.map(v=>({id:v.id,color:v.color,price:+v.price!==+base?v.price:''})):[],
+    colors:mine?vs.map(v=>{const l=stockLeft(p,v.color,false);return {id:v.id,color:v.color,price:+v.price!==+base?v.price:'',qty:l===null?'':Math.max(0,l),qty0:l===null?null:Math.max(0,l),key0:ckey(v.color)}}):[],
+    qty:(()=>{const l=stockLeft(p,'One colour',false);return l===null?'':Math.max(0,l)})(),qty0:(()=>{const l=stockLeft(p,'One colour',false);return l===null?null:Math.max(0,l)})(),
+    wq:mine?[]:variantsOf(p).map(v=>{const l=stockLeft(p,v.color,false);return {color:v.color,qty:l===null?'':Math.max(0,l),qty0:l===null?null:Math.max(0,l)}}),
     extra:mine?'':(p.extraColors||[]).join(', ')};
 }
 function openItemEdit(pid,draft){
@@ -1324,21 +1349,25 @@ function openItemEdit(pid,draft){
     <div class="two"><div class="field"><label>Price (LE)</label><input class="inp" id="ieP" type="number" inputmode="decimal" min="0" value="${esc(w.price)}" placeholder="0"></div>
       <div class="field"><label>Was (optional)</label><input class="inp" id="ieW" type="number" inputmode="decimal" min="0" value="${esc(w.was)}" placeholder="Shows a sale tag"></div></div>
     <div class="field"><label>Colours</label>
-      <div class="col-head" id="ieCH"><span></span><span>Colour</span><span>Own price</span><span></span></div>
+      <div class="col-head" id="ieCH"><span></span><span>Colour</span><span>Price</span><span>Qty</span><span></span></div>
       <div id="ieCols"></div>
       <button class="add-link" id="ieCA">${ic('plus')} Add a colour</button>
-      <small class="hint2">Leave “Own price” empty to use the main price. No colours means one colour only.</small></div>`
+      <small class="hint2">Leave a colour's price empty to use the main price. Put how many pieces you have of each colour in Qty.</small></div>
+    <div class="field" id="ieQF"><label>Quantity in stock</label><input class="inp" id="ieQ" type="number" inputmode="numeric" min="0" step="1" value="${esc(w.qty)}" placeholder="How many pieces you have"><small class="hint2">It goes down by itself each time you sell one.</small></div>`
     :`<p class="muted" style="margin:-4px 0 16px">From sisieseg.com · website price ${LE(webBase)}${p.type?' · '+esc(p.type):''}</p>
     <div class="field"><label>Price in the app</label><input class="inp" id="ieP" type="number" inputmode="decimal" min="0" value="${esc(w.price)}" placeholder="${fmt(webBase)} (website price)"><small class="hint2">Leave empty to use the website price.</small></div>
     <div class="field"><label>Website colours</label><div class="chips wrap">${(p.variants||[]).map(v=>`<span class="chip"><i class="dot" style="background:${swatch(v.color)}"></i>${esc(v.color)}</span>`).join('')||'<span class="muted">None</span>'}</div></div>
-    <div class="field"><label>Extra colours (comma separated)</label><input class="inp" id="ieX" value="${esc(w.extra)}" placeholder="e.g. Burgundy, Black"></div>`}
+    <div class="field"><label>Extra colours (comma separated)</label><input class="inp" id="ieX" value="${esc(w.extra)}" placeholder="e.g. Burgundy, Black"></div>
+    <div class="field"><label>Quantity in stock</label><div class="col-head q"><span></span><span>Colour</span><span>Qty</span></div>
+      ${w.wq.map((r,i)=>`<div class="col-row q" data-wi="${i}"><i class="dot" style="background:${swatch(r.color)}"></i><span class="ro">${esc(r.color)}</span><input class="inp" data-wq="${i}" type="number" inputmode="numeric" min="0" step="1" value="${esc(r.qty)}" placeholder="—"></div>`).join('')}
+      <small class="hint2">How many pieces you have now. It goes down by itself each time you sell one.</small></div>`}
     <label class="toggle"><span>Hide from the sell screen</span><span class="switch"><input type="checkbox" id="ieH" ${w.hidden?'checked':''}><i></i></span></label>
     <button class="cta bronze" id="ieS">${p?.removed?'Save and put back':p?'Save changes':'Add item'}</button>
     ${p&&mine?`<div class="btn-row mt"><button class="cta ghost" id="ieD">${ic('copy')} Duplicate</button>${p.removed?`<button class="cta ghost" id="ieR">${ic('undo')} Put back</button>`:`<button class="cta soft-danger" id="ieX2">${ic('trash')} Remove</button>`}</div>`:''}`);
 
   const read=()=>{if(mine){w.title=$('#ieT',sh).value;w.type=$('#ieY',sh).value;w.price=$('#ieP',sh).value;w.was=$('#ieW',sh).value;
-      $$('[data-ci]',sh).forEach(r=>{const c=w.colors[+r.dataset.ci];if(!c)return;c.color=$('[data-cf="color"]',r).value;c.price=$('[data-cf="price"]',r).value})}
-    else{w.price=$('#ieP',sh).value;w.extra=$('#ieX',sh).value}
+      $$('[data-ci]',sh).forEach(r=>{const c=w.colors[+r.dataset.ci];if(!c)return;c.color=$('[data-cf="color"]',r).value;c.price=$('[data-cf="price"]',r).value;c.qty=$('[data-cf="qty"]',r).value});w.qty=$('#ieQ',sh).value}
+    else{w.price=$('#ieP',sh).value;w.extra=$('#ieX',sh).value;$$('[data-wq]',sh).forEach(x=>{const r=w.wq[+x.dataset.wq];if(r)r.qty=x.value})}
     w.hidden=$('#ieH',sh).checked;return w};
   let adding=0;
   const drawImgs=()=>{
@@ -1348,8 +1377,8 @@ function openItemEdit(pid,draft){
     $('#ieImgs',sh).innerHTML=tiles+busy+add||'<span class="muted">No photos</span>';
   };
   const drawCols=()=>{if(!mine)return;
-    $('#ieCH',sh).hidden=!w.colors.length;
-    $('#ieCols',sh).innerHTML=w.colors.map((c,i)=>`<div class="col-row" data-ci="${i}"><i class="dot" style="background:${swatch(c.color)}"></i><input class="inp" data-cf="color" value="${esc(c.color)}" placeholder="e.g. Beige" autocomplete="off"><input class="inp" data-cf="price" type="number" inputmode="decimal" min="0" value="${esc(c.price)}" placeholder="${esc(w.price||'—')}"><button class="rm" data-rmcol="${i}" aria-label="Remove colour">×</button></div>`).join('');
+    $('#ieCH',sh).hidden=!w.colors.length;$('#ieQF',sh).hidden=!!w.colors.length;
+    $('#ieCols',sh).innerHTML=w.colors.map((c,i)=>`<div class="col-row" data-ci="${i}"><i class="dot" style="background:${swatch(c.color)}"></i><input class="inp" data-cf="color" value="${esc(c.color)}" placeholder="e.g. Beige" autocomplete="off"><input class="inp" data-cf="price" type="number" inputmode="decimal" min="0" value="${esc(c.price)}" placeholder="${esc(w.price||'—')}"><input class="inp" data-cf="qty" type="number" inputmode="numeric" min="0" step="1" value="${esc(c.qty??'')}" placeholder="0"><button class="rm" data-rmcol="${i}" aria-label="Remove colour">×</button></div>`).join('');
   };
   drawImgs();drawCols();
 
@@ -1365,7 +1394,7 @@ function openItemEdit(pid,draft){
       adding+=fs.length;drawImgs();
       for(const f of fs){try{w.images.push(await Photos.add(f))}catch(e){console.warn(e);toast('Could not use one of those photos')}adding--;drawImgs()}
     };
-    $('#ieCA',sh).onclick=()=>{read();w.colors.push({id:null,color:'',price:''});drawCols();const ins=$$('[data-cf="color"]',sh);ins[ins.length-1]?.focus()};
+    $('#ieCA',sh).onclick=()=>{read();w.colors.push({id:null,color:'',price:'',qty:w.colors.length?'':w.qty,qty0:null,key0:null});drawCols();const ins=$$('[data-cf="color"]',sh);ins[ins.length-1]?.focus()};
     $('#ieCols',sh).addEventListener('click',e=>{const b=e.target.closest('[data-rmcol]');if(!b)return;read();w.colors.splice(+b.dataset.rmcol,1);drawCols()});
     $('#ieCols',sh).addEventListener('input',e=>{if(e.target.dataset.cf!=='color')return;const d=e.target.closest('.col-row')?.querySelector('.dot');if(d)d.style.background=swatch(e.target.value)});
     $('#ieP',sh).addEventListener('input',e=>$$('[data-cf="price"]',sh).forEach(x=>x.placeholder=e.target.value||'—'));
@@ -1381,18 +1410,22 @@ function openItemEdit(pid,draft){
       if(was!==null&&!(was>base)){toast('The “was” price should be higher than the price');$('#ieW',sh).focus();return}
       const seen=new Set();const cols=w.colors.map(c=>({...c,color:c.color.trim()})).filter(c=>c.color&&!seen.has(c.color.toLowerCase())&&seen.add(c.color.toLowerCase()));
       const one=p?.variants?.find(v=>v.color==='One colour');
-      const variants=(cols.length?cols:[{id:one?.id||null,color:'One colour',price:''}]).map(c=>({id:c.id||'m-'+uid(),color:c.color,price:c.price===''||c.price==null?base:Math.max(0,+c.price),compareAt:was,available:true,image:null}));
+      const rows=cols.length?cols:[{id:one?.id||null,color:'One colour',price:'',qty:w.qty,qty0:w.qty0,key0:'one colour'}];
+      if(rows.some(c=>c.qty!==''&&c.qty!=null&&!(Number.isInteger(+c.qty)&&+c.qty>=0))){toast('Quantity should be a whole number');return}
+      if(!p&&rows.every(c=>c.qty===''||c.qty==null)){toast('Add how many pieces you have');(cols.length?$$('[data-cf="qty"]',sh)[0]:$('#ieQ',sh))?.focus();return}
+      const variants=rows.map(c=>({id:c.id||'m-'+uid(),color:c.color,price:c.price===''||c.price==null?base:Math.max(0,+c.price),compareAt:was,available:true,image:null}));
       const np={...(p||{}),id:p?.id||'m-'+uid(),title,handle:'',type:w.type.trim(),images:w.images,source:'manual',hidden:w.hidden,priceOverride:null,extraColors:[],
-        price:base,variants,removed:false,createdAt:p?.createdAt||now,updatedAt:now};
+        price:base,variants,stock:newStock(p,rows,now),removed:false,createdAt:p?.createdAt||now,updatedAt:now};
       delete np.removedAt;
       list=p?list.map(x=>x.id===p.id?np:x):[...list,np];
     }else{
       const cols=w.extra.split(',').map(x=>x.trim()).filter(Boolean);
-      list=list.map(x=>x.id===p.id?{...x,priceOverride:w.price===''?null:Math.max(0,+w.price),extraColors:cols,hidden:w.hidden,updatedAt:now}:x);
+      if(w.wq.some(c=>c.qty!==''&&!(Number.isInteger(+c.qty)&&+c.qty>=0))){toast('Quantity should be a whole number');return}
+      list=list.map(x=>x.id===p.id?{...x,priceOverride:w.price===''?null:Math.max(0,+w.price),extraColors:cols,hidden:w.hidden,stock:newStock(p,w.wq.map(r=>({...r,key0:ckey(r.color)})),now),updatedAt:now}:x);
     }
     Store.set(K.catalog,{...cat,products:list});closeSheet();render(true);toast(p?'Item saved':`✦ ${esc(w.title.trim())} added`);
   };
-  const dup=$('#ieD',sh);if(dup)dup.onclick=()=>{read();const d=JSON.parse(JSON.stringify(w));d.title=(d.title.trim()||p.title)+' (copy)';d.colors.forEach(c=>c.id=null);openItemEdit(null,d);toast('Copy ready — change what you need and add it')};
+  const dup=$('#ieD',sh);if(dup)dup.onclick=()=>{read();const d=JSON.parse(JSON.stringify(w));d.title=(d.title.trim()||p.title)+' (copy)';d.colors.forEach(c=>{c.id=null;c.qty0=null;c.key0=null});d.qty0=null;openItemEdit(null,d);toast('Copy ready — change what you need and add it')};
   const rmv=$('#ieX2',sh);if(rmv)rmv.onclick=async()=>{read();const kept=JSON.parse(JSON.stringify(w));
     if(!await confirmSheet({title:'Remove this item?',msg:`<b>${esc(p.title)}</b> will leave the sell screen and the item list. Past orders and bazar reports keep it, and you can put it back from “Removed”.`,ok:'Remove item',danger:true})){openItemEdit(pid,kept);return}
     const cat=catalog();const now=new Date().toISOString();
