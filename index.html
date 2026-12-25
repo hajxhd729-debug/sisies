@@ -321,6 +321,12 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .search input{flex:1;border:0;background:none;outline:none;padding:13px 0}
 .foot-note{text-align:center;font-size:11px;color:var(--ink3);margin-top:26px;letter-spacing:.06em}
 #printArea{display:none}
+.chip[data-so]{opacity:.5;text-decoration:line-through}
+.chip.on[data-so]{opacity:.8}
+.pill.pre{background:#EDE6F3;color:#5E4777}
+.pill.ready{background:var(--good-l);color:#2F6E4B}
+.pre-card{background:linear-gradient(135deg,#FFFDF9,#F3EDF6);border-color:#E2D6EA;color:#4A3760}
+.pre-card .q-ic{background:#6E5590;animation:none}
 
 /* ---------- Items ---------- */
 .ph-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
@@ -398,9 +404,9 @@ const SB_KEY='sb_publishable_YYUEWADe6rHW6ygbhHcKzg_uhSPpEeH'; // public key —
 const TABLE='sisies_kv';
 const PH_PREFIX='sisies_v2_ph_'; // one cloud row per photo added in the app
 const SHOP='https://sisieseg.com';
-const K={catalog:'sisies_v2_catalog',events:'sisies_v2_events',ledger:'sisies_v2_ledger',settings:'sisies_v2_settings'};
+const K={catalog:'sisies_v2_catalog',events:'sisies_v2_events',ledger:'sisies_v2_ledger',settings:'sisies_v2_settings',pre:'sisies_v2_preorders'};
 const L={orders:'sisies_orders',deleted:'sisies_deleted_orders',counter:'sisies_order_counter'};
-const MERGE=new Set([K.ledger,K.events]);
+const MERGE=new Set([K.ledger,K.events,K.pre]);
 // ?sandbox=1 → reads real cloud data but never writes to it; local copy kept separately. For testing and demos.
 const SANDBOX=new URLSearchParams(location.search).has('sandbox');
 const LS=SANDBOX?'sbx_':'';
@@ -492,6 +498,7 @@ const ICONS={
   lock:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   tag:'<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.4"/>',
   camera:'<path d="M4 8.5h3l1.5-2.5h7L17 8.5h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/>',
   copy:'<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V5.5a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/>'
@@ -819,10 +826,12 @@ function vHome(){
   const recent=[...live].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,3);
   const pend=pendingReceipts().length;
   const qCard=pend?`<button class="q-card rise" style="--i:1" data-act="queue"><span class="q-ic">${ic('chat')}</span><span class="mid"><b>${pend} receipt${pend>1?'s':''} to send</b><small>${isWaDevice()?'Tap to send them from this phone':'Waiting for the Sisies WhatsApp phone'}</small></span>${ic('chev')}</button>`:'';
+  const opn=preorders().filter(isOpenPre),rdy=opn.filter(x=>x.status==='ready').length;
+  const pCard=opn.length?`<button class="q-card pre-card rise" style="--i:1" data-act="go-pre"><span class="q-ic">${ic('clock')}</span><span class="mid"><b>${opn.length} pre-order${opn.length>1?'s':''} open</b><small>${rdy?rdy+' ready to hand over':'Waiting for stock'}</small></span>${ic('chev')}</button>`:'';
   return `
   <div class="eyebrow rise">${now.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</div>
   <h1 class="title rise" style="--i:1">${greet},<br><em>welcome back.</em></h1>
-  ${qCard}
+  ${qCard}${pCard}
   <div class="hero rise" style="--i:1"><div class="shine"></div>
     <div class="lbl">Today's sales</div>
     <div class="big"><span data-count="${tRev}">0</span><small>LE</small>${trend}</div>
@@ -873,6 +882,7 @@ function orderRow(o){
     <div class="amt">${fmt(o.total)}<small>${fmtTime(o.createdAt)}</small></div></button>`;
 }
 function ordersList(){
+  if(S.of==='pre')return preList();
   const q=S.oq.trim().toLowerCase(),today=isoDay(new Date());
   let list=ledgerAll().filter(o=>S.of==='bin'?o.deleted:!o.deleted);
   if(S.of==='today')list=list.filter(o=>isoDay(o.createdAt)===today);
@@ -887,7 +897,8 @@ function ordersList(){
 function vOrders(){
   const n=liveOrders().length;
   const pq=pendingReceipts().length;
-  const fs=[['all','All'],['send',`To send${pq?' · '+pq:''}`],['today','Today'],['bazar','Bazar'],['bin','Bin']];
+  const po=preorders().filter(isOpenPre).length;
+  const fs=[['all','All'],['pre',`Pre-orders${po?' · '+po:''}`],['send',`To send${pq?' · '+pq:''}`],['today','Today'],['bazar','Bazar'],['bin','Bin']];
   return `
   <div class="eyebrow rise">${n} order${n===1?'':'s'} · ${LE(sum(liveOrders(),'total'))}</div>
   <h1 class="title rise" style="--i:1">Order <em>history</em></h1>
@@ -967,20 +978,24 @@ function openProduct(pid){
     <div class="sh-head" style="margin:18px 0 0"><div><div class="eyebrow" style="margin:0">${esc(p.type||'Sisies')}</div><div class="sh-title" style="margin-top:6px">${esc(p.title)}</div><div class="ps-price" id="psPrice"></div></div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
     <div class="field" style="margin-top:18px"><label>Colour</label><div class="chips wrap" id="psColors"></div></div>
     <div class="ps-row"><div><span class="lbl">Quantity</span><div class="stepper"><button data-q="-1" aria-label="Less">−</button><span id="psQty">1</span><button data-q="1" aria-label="More">+</button></div></div><div class="ps-left" id="psLeft"></div></div>
-    <button class="cta bronze" id="psAdd" style="margin-top:22px"></button>`);
+    <button class="cta bronze" id="psAdd" style="margin-top:22px"></button>
+    <button class="cta ghost mt" id="psPre">${ic('clock')} Take a pre-order</button>`);
   const upd=()=>{
-    $('#psColors',sh).innerHTML=vs.map(x=>{const l=colorLeft(ev,p,x.color);const dis=l!==null&&l<=0;return `<button class="chip ${sameColor(x.color,color)?'on':''}" data-c="${esc(x.color)}" ${dis?'disabled':''}><i class="dot" style="background:${swatch(x.color)}"></i>${esc(x.color)}${l!==null?`<span class="n">${Math.max(0,l)}</span>`:''}</button>`}).join('');
+    $('#psColors',sh).innerHTML=vs.map(x=>{const l=colorLeft(ev,p,x.color);const dis=l!==null&&l<=0;return `<button class="chip ${sameColor(x.color,color)?'on':''}" data-c="${esc(x.color)}" ${dis?'data-so="1"':''}><i class="dot" style="background:${swatch(x.color)}"></i>${esc(x.color)}${l!==null?`<span class="n">${Math.max(0,l)}</span>`:''}</button>`}).join('');
     const price=priceFor(p,color,ev),cmp=compareAt(p),l=colorLeft(ev,p,color);
     if(l!==null&&qty>l)qty=Math.max(1,l);
     $('#psPrice',sh).innerHTML=`${LE(price)}${cmp&&cmp>price?`<s>${LE(cmp)}</s>`:''}`;
     $('#psQty',sh).textContent=qty;
     const pl=$('#psLeft',sh);pl.className='ps-left'+(l!==null&&l<=3?' low':'');pl.textContent=l===null?'':l<=0?'Sold out':`${l} left${entryFor(ev,p.id,color)?' at the bazar':''}`;
     const add=$('#psAdd',sh);add.disabled=l!==null&&l<=0;add.innerHTML=`${ic('bag')} Add to bag · ${LE(price*qty)}`;
+    const pre=$('#psPre',sh);pre.className='cta mt '+(l!==null&&l<=0?'bronze':'ghost');
+    const waiting=openPreFor(p.id).length;pre.innerHTML=`${ic('clock')} Take a pre-order${waiting?` <small style="opacity:.7;font-weight:600">· ${waiting} waiting</small>`:''}`;
   };
   upd();
   $('#psColors',sh).addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;color=b.dataset.c;qty=1;upd();
     const x=vs.find(z=>sameColor(z.color,color));const gal=$('#gal',sh);if(x?.image&&gal){const el=gal.children[imgs.indexOf(x.image)];if(el)gal.scrollTo({left:el.offsetLeft-22,behavior:'smooth'})}});
   $$('[data-q]',sh).forEach(b=>b.onclick=()=>{const l=colorLeft(ev,p,color);const nq=qty+(+b.dataset.q);if(nq<1)return;if(l!==null&&nq>l){toast('Only '+l+' left in '+esc(color));return}qty=nq;upd()});
+  $('#psPre',sh).onclick=()=>openPreForm(null,{productId:String(p.id),color,qty});
   $('#psAdd',sh).onclick=()=>{
     const price=priceFor(p,color,ev);const x=vs.find(z=>sameColor(z.color,color));
     const ex=S.bag.find(b=>b.productId===String(p.id)&&sameColor(b.color,color)&&b.price===price);
@@ -1049,6 +1064,157 @@ function completeSale(){
   S.bag=[];S.co=null;saveBag();closeSheet(true);render(true);confetti();openReceipt(order.id,true);
 }
 
+
+/* =====================================================================
+   Pre-orders — a customer orders a piece that's sold out or coming soon.
+   Saved in sisies_v2_preorders (merged by id across phones). A pre-order
+   doesn't touch stock or sales until it is handed over; then it becomes a
+   normal sale for its full price, with the deposit shown on the receipt.
+   ===================================================================== */
+const PRE_ST={waiting:'Waiting',ready:'Ready',delivered:'Handed over',cancelled:'Cancelled'};
+const preorders=()=>Store.get(K.pre,[]).filter(x=>!x.purged);
+const isOpenPre=x=>x.status==='waiting'||x.status==='ready';
+const openPreFor=pid=>preorders().filter(x=>isOpenPre(x)&&String(x.productId)===String(pid));
+const getPre=id=>preorders().find(x=>x.id===id);
+const preTotal=x=>(+x.qty||0)*(+x.price||0);
+const preLeft=x=>Math.max(0,preTotal(x)-(+x.deposit||0));
+function savePre(x){x.updatedAt=new Date().toISOString();const list=Store.get(K.pre,[]);const i=list.findIndex(y=>y.id===x.id);Store.set(K.pre,i<0?[...list,x]:list.map(y=>y.id===x.id?x:y))}
+function nextPreNo(){return 'P'+pad4(Math.max(0,...Store.get(K.pre,[]).map(x=>parseInt(String(x.no||'').replace(/\D/g,''),10)||0))+1)}
+function preRow(x){
+  const pill=`<span class="pill ${x.status==='ready'?'ready':x.status==='cancelled'?'del':x.status==='delivered'?'':'pre'}">${PRE_ST[x.status]||''}</span>`;
+  return `<button class="row" data-act="pre" data-id="${esc(x.id)}">${thumbHTML(x.image)}<div class="mid"><div class="t">${esc(x.customer?.name||'Customer')} <span class="muted" style="font-size:11px;font-weight:600">· ${esc(x.no)}</span></div>
+    <div class="s">${esc(x.title)}${x.color&&x.color!=='One colour'?' · '+esc(x.color):''} ×${x.qty}${x.due?' · by '+esc(fmtDay(x.due+'T12:00')):''}</div>
+    <div style="display:flex;gap:6px;margin-top:6px">${pill}${+x.deposit>0?`<span class="pill">Deposit ${LE(x.deposit)}</span>`:''}</div></div>
+    <div class="amt">${fmt(isOpenPre(x)?preLeft(x):preTotal(x))}<small>${isOpenPre(x)?'left to pay':'LE'}</small></div></button>`;
+}
+function preList(){
+  const q=S.oq.trim().toLowerCase();
+  let list=preorders();
+  if(q)list=list.filter(x=>[x.no,x.customer?.name,x.customer?.phone,x.title,x.color,x.note].join(' ').toLowerCase().includes(q));
+  const open=list.filter(isOpenPre).sort((a,b)=>(a.status==='ready'?0:1)-(b.status==='ready'?0:1)||(a.due||'9').localeCompare(b.due||'9')||a.createdAt.localeCompare(b.createdAt));
+  const done=list.filter(x=>!isOpenPre(x)).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||'')).slice(0,30);
+  const deps=sum(open.map(x=>({d:+x.deposit||0})),'d');
+  return `<button class="cta bronze" data-act="pre-new" style="margin:6px 0 4px">${ic('plus')} New pre-order</button>
+    ${open.length?`<div class="day-h"><span>Open · ${open.length}</span><b>${LE(deps)} in deposits</b></div><div class="card" style="padding:4px 18px">${open.map(preRow).join('')}</div>`
+      :`<div class="empty"><div class="serif">No open pre-orders</div>${q?'Try a different search.':'Take one from a sold-out piece on the Sell screen, or tap New pre-order.'}</div>`}
+    ${done.length?`<div class="day-h"><span>Handed over &amp; cancelled</span></div><div class="card" style="padding:4px 18px">${done.map(preRow).join('')}</div>`:''}`;
+}
+
+// New or edit form. seed = {productId,color,qty} for a new one.
+function openPreForm(id,seed){
+  const ex=id?getPre(id):null;
+  const all=catalog().products.filter(p=>!(p.removed&&isMine(p)));
+  const f=ex?JSON.parse(JSON.stringify(ex)):{productId:seed?.productId||all[0]?.id||'',color:seed?.color||'',qty:seed?.qty||1,customer:{name:'',phone:''},price:'',deposit:'',depositPay:'Cash',due:'',note:''};
+  const prod=()=>productById(f.productId);
+  const setPrice=()=>{const p=prod();if(p){if(!variantsOf(p).some(v=>sameColor(v.color,f.color)))f.color=variantsOf(p)[0].color;f.price=basePrice(p,f.color)}};
+  if(!ex)setPrice();
+  const sh=openSheet(`
+    <div class="sh-head"><div><div class="eyebrow" style="margin:0">${ex?'Pre-order '+esc(ex.no):'New pre-order'}</div><div class="sh-title" style="margin-top:6px">${ex?'Edit <em>pre-order</em>':'Take a <em>pre-order</em>'}</div></div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
+    <div class="field"><label>Item</label><select class="inp" id="pfP">${all.map(p=>`<option value="${esc(p.id)}" ${String(p.id)===String(f.productId)?'selected':''}>${esc(p.title)}</option>`).join('')}</select></div>
+    <div class="field"><label>Colour</label><div class="chips wrap" id="pfC"></div></div>
+    <div class="two"><div class="field"><label>Quantity</label><div class="stepper"><button data-pq="-1" aria-label="Less">−</button><span id="pfQ">${f.qty}</span><button data-pq="1" aria-label="More">+</button></div></div>
+      <div class="field"><label>Price each (LE)</label><input class="inp" id="pfPr" type="number" inputmode="decimal" min="0" value="${esc(f.price)}"></div></div>
+    <div class="two"><div class="field"><label>Customer name</label><input class="inp" id="pfN" value="${esc(f.customer.name)}" autocomplete="off" placeholder="Name"></div>
+      <div class="field"><label>WhatsApp</label><input class="inp" id="pfW" type="tel" inputmode="tel" value="${esc(f.customer.phone)}" autocomplete="off" placeholder="010…"></div></div>
+    <div class="field"><label>Deposit paid now (LE)</label><input class="inp" id="pfD" type="number" inputmode="decimal" min="0" value="${esc(f.deposit)}" placeholder="0 if nothing paid yet"></div>
+    <div class="field" id="pfDPf"><label>Deposit paid by</label><div class="chips wrap" id="pfDP">${PAYMENTS.map(x=>`<button class="chip" data-p="${x}">${x}</button>`).join('')}</div></div>
+    <div class="field"><label>Expected by (optional)</label><input class="inp" id="pfDue" type="date" value="${esc(f.due||'')}"></div>
+    <div class="field"><label>Note (optional)</label><input class="inp" id="pfNote" value="${esc(f.note||'')}" placeholder="e.g. size, how to deliver" autocomplete="off"></div>
+    <div class="totals" id="pfTot"></div>
+    <button class="cta bronze" id="pfS" style="margin-top:18px">${ex?'Save changes':'Save pre-order'}</button>`);
+  const read=()=>{f.productId=$('#pfP',sh).value;f.price=$('#pfPr',sh).value;f.customer.name=$('#pfN',sh).value;f.customer.phone=$('#pfW',sh).value;f.deposit=$('#pfD',sh).value;f.due=$('#pfDue',sh).value;f.note=$('#pfNote',sh).value};
+  const draw=()=>{const p=prod();
+    $('#pfC',sh).innerHTML=p?variantsOf(p).map(v=>{const l=stockLeft(p,v.color);return `<button class="chip ${sameColor(v.color,f.color)?'on':''}" data-c="${esc(v.color)}"><i class="dot" style="background:${swatch(v.color)}"></i>${esc(v.color)}${l!==null?`<span class="n">${Math.max(0,l)}</span>`:''}</button>`}).join(''):'';
+    $('#pfQ',sh).textContent=f.qty;
+    $$('#pfDP .chip',sh).forEach(b=>b.classList.toggle('on',b.dataset.p===f.depositPay));
+    $('#pfDPf',sh).hidden=!(+f.deposit>0);
+    const tot=(+f.qty||0)*(+f.price||0),dep=+f.deposit||0;
+    $('#pfTot',sh).innerHTML=`<div class="ln"><span>Total · ${f.qty} piece${f.qty>1?'s':''}</span><span>${LE(tot)}</span></div>${dep>0?`<div class="ln g"><span>Deposit</span><span>− ${LE(dep)}</span></div>`:''}<div class="grand"><span>LEFT TO PAY</span><b>${LE(Math.max(0,tot-dep))}</b></div>`;
+  };
+  draw();
+  $('#pfP',sh).onchange=()=>{read();setPrice();$('#pfPr',sh).value=f.price;draw()};
+  $('#pfC',sh).onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;read();f.color=b.dataset.c;const p=prod();if(p&&!ex){f.price=basePrice(p,f.color);$('#pfPr',sh).value=f.price}draw()};
+  $$('[data-pq]',sh).forEach(b=>b.onclick=()=>{const n=f.qty+(+b.dataset.pq);if(n<1)return;f.qty=n;read();draw()});
+  $('#pfPr',sh).oninput=()=>{read();draw()};$('#pfD',sh).oninput=()=>{read();draw()};
+  $('#pfDP',sh).onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;f.depositPay=b.dataset.p;draw()};
+  $('#pfS',sh).onclick=()=>{read();const p=prod();
+    if(!p){toast('Choose an item');return}
+    if(!f.customer.name.trim()&&!f.customer.phone.trim()){toast('Add the customer’s name or WhatsApp');$('#pfN',sh).focus();return}
+    if(f.price===''||!(+f.price>=0)){toast('Add the price');$('#pfPr',sh).focus();return}
+    const dep=f.deposit===''?0:+f.deposit;if(!(dep>=0)){toast('Check the deposit');return}
+    if(dep>(+f.qty||0)*(+f.price)){toast('The deposit is more than the total');$('#pfD',sh).focus();return}
+    const now=new Date().toISOString();const v=variantsOf(p).find(z=>sameColor(z.color,f.color));
+    const x={...(ex||{}),id:ex?.id||uid(),no:ex?.no||nextPreNo(),createdAt:ex?.createdAt||now,status:ex?.status||'waiting',
+      productId:String(p.id),title:p.title,color:f.color,qty:f.qty,price:+f.price,image:v?.image||p.images?.[0]||null,
+      customer:{name:f.customer.name.trim(),phone:f.customer.phone.trim()},deposit:dep,depositPay:dep>0?f.depositPay:null,
+      depositAt:dep>0?(ex?.depositAt&&+ex.deposit===dep?ex.depositAt:now):null,due:f.due||null,note:f.note.trim()};
+    savePre(x);closeSheet(true);render(true);toast(ex?'Pre-order saved':`✦ Pre-order ${esc(x.no)} saved`);openPre(x.id,!ex);
+  };
+}
+function preText(x,kind){
+  const s=settings(),nm=x.customer?.name?' '+x.customer.name:'';const piece=`${x.title}${x.color&&x.color!=='One colour'?' ('+x.color+')':''} ×${x.qty}`;
+  const L2=kind==='ready'
+    ?[`Hi${nm} 🤍`,`Good news: your Sisies pre-order *${x.no}* is ready.`,'',`• ${piece}`,'',preLeft(x)>0?`Left to pay: *${LE(preLeft(x))}*`:'It is fully paid.','','Let us know when suits you to pick it up.']
+    :[`Hi${nm} 🤍`,`Your Sisies pre-order *${x.no}* is confirmed.`,'',`• ${piece}`,`Total: ${LE(preTotal(x))}`,...(+x.deposit>0?[`Deposit paid: ${LE(x.deposit)}`,`Left to pay: *${LE(preLeft(x))}*`]:[]),...(x.due?['',`Expected by ${fmtDay(x.due+'T12:00')}.`]:[]),'','We will message you as soon as it is ready.'];
+  L2.push('',s.thanks||DEFAULT_THANKS);return L2.join('\n');
+}
+function waPre(x,kind){const n=normPhone(x.customer?.phone);if(n.length<10){toast('This pre-order has no valid WhatsApp number');return}window.open(`https://wa.me/${n}?text=${encodeURIComponent(preText(x,kind))}`,'_blank')}
+function openPre(id,fresh){
+  const x=getPre(id);if(!x)return;const open=isOpenPre(x);const o=x.orderId&&getOrder(x.orderId);
+  const sh=openSheet(`
+    <div class="sh-head"><div><div class="eyebrow" style="margin:0">Pre-order ${esc(x.no)} · ${esc(PRE_ST[x.status])}</div><div class="sh-title" style="margin-top:6px">${esc(x.customer?.name||'Customer')}</div>${x.customer?.phone?`<div class="muted" style="margin-top:4px">${esc(x.customer.phone)}</div>`:''}</div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
+    ${fresh?`<div class="note good">✦ Saved. You can send the customer a confirmation on WhatsApp.</div>`:''}
+    <div class="row">${thumbHTML(x.image)}<div class="mid"><div class="t">${esc(x.title)}</div><div class="s">${x.color&&x.color!=='One colour'?esc(x.color)+' · ':''}×${x.qty} · ${LE(x.price)} each</div></div></div>
+    <div class="totals" style="margin-top:8px"><div class="ln"><span>Total</span><span>${LE(preTotal(x))}</span></div>
+      ${+x.deposit>0?`<div class="ln g"><span>Deposit${x.depositPay?' · '+esc(x.depositPay):''}${x.depositAt?' · '+esc(gbDate(x.depositAt)):''}</span><span>− ${LE(x.deposit)}</span></div>`:''}
+      <div class="grand"><span>${open?'LEFT TO PAY':'TOTAL'}</span><b>${LE(open?preLeft(x):preTotal(x))}</b></div></div>
+    ${x.due?`<p class="muted" style="margin:10px 0 0">Expected by ${esc(fmtDay(x.due+'T12:00'))}</p>`:''}${x.note?`<p class="muted" style="margin:6px 0 0">${esc(x.note)}</p>`:''}
+    <div style="margin-top:18px">
+    ${x.status==='waiting'?`<button class="cta bronze" id="pdReady">${ic('flag')} Mark as ready</button>`:''}
+    ${open?`<button class="cta ${x.status==='ready'?'bronze':'ghost mt'}" id="pdHand">${ic('bag')} Hand over · take ${LE(preLeft(x))}</button>`:''}
+    ${open&&x.customer?.phone?`<button class="cta green mt" id="pdWa">${ic('chat')} ${x.status==='ready'?'Tell customer it’s ready':'Send confirmation on WhatsApp'}</button>`:''}
+    ${o?`<button class="cta ghost mt" id="pdOrder">${ic('receipt')} Open sale No. ${esc(o.no)}</button>`:''}
+    ${open?`<div class="btn-row mt"><button class="cta ghost" id="pdEdit">${ic('edit')} Edit</button><button class="cta soft-danger" id="pdCancel">${ic('x')} Cancel</button></div>`:''}
+    ${x.status==='cancelled'?`<button class="cta ghost mt" id="pdReopen">${ic('undo')} Open it again</button>`:''}
+    </div>`);
+  const on=(sel,fn)=>{const b=$(sel,sh);if(b)b.onclick=fn};
+  on('#pdReady',()=>{savePre({...x,status:'ready',readyAt:new Date().toISOString()});render(true);toast('✦ Marked as ready');openPre(x.id)});
+  on('#pdWa',()=>waPre(x,x.status==='ready'?'ready':'confirm'));
+  on('#pdEdit',()=>openPreForm(x.id));
+  on('#pdOrder',()=>{closeSheet(true);openOrder(o.id)});
+  on('#pdHand',()=>openHandOver(x.id));
+  on('#pdCancel',async()=>{if(!await confirmSheet({title:'Cancel this pre-order?',msg:`Pre-order ${esc(x.no)} for ${esc(x.customer?.name||'this customer')} will be marked as cancelled.${+x.deposit>0?` Remember the deposit of <b>${LE(x.deposit)}</b> if you need to refund it.`:''}`,ok:'Cancel pre-order',danger:true})){openPre(x.id);return}
+    savePre({...getPre(x.id),status:'cancelled',cancelledAt:new Date().toISOString()});render(true);toast('Pre-order cancelled')});
+  on('#pdReopen',()=>{savePre({...x,status:'waiting',cancelledAt:null});render(true);toast('Pre-order is open again');openPre(x.id)});
+}
+// Handing over turns the pre-order into a normal sale for its full price.
+function openHandOver(id){
+  const x=getPre(id);if(!x)return;let pay='Cash';const p=productById(x.productId);const l=p?stockLeft(p,x.color):null;
+  const sh=openSheet(`
+    <div class="sh-head"><div><div class="eyebrow" style="margin:0">Pre-order ${esc(x.no)}</div><div class="sh-title" style="margin-top:6px">Hand <em>over</em></div></div><button class="x" data-close aria-label="Close">${ic('x')}</button></div>
+    <div class="row">${thumbHTML(x.image)}<div class="mid"><div class="t">${esc(x.title)}</div><div class="s">${x.color&&x.color!=='One colour'?esc(x.color)+' · ':''}×${x.qty} · ${esc(x.customer?.name||'')}</div></div></div>
+    ${l!==null&&l<x.qty?`<div class="note">The app shows ${Math.max(0,l)} in stock for this colour. Add the new pieces in Items if they arrived.</div>`:''}
+    ${preLeft(x)>0?`<div class="field" style="margin-top:14px"><label>Paid now by</label><div class="chips wrap" id="hoP">${PAYMENTS.map(z=>`<button class="chip" data-p="${z}">${z}</button>`).join('')}</div></div>`:''}
+    <div class="totals"><div class="ln"><span>Total</span><span>${LE(preTotal(x))}</span></div>${+x.deposit>0?`<div class="ln g"><span>Deposit already paid</span><span>− ${LE(x.deposit)}</span></div>`:''}<div class="grand"><span>TAKE NOW</span><b>${LE(preLeft(x))}</b></div></div>
+    <p class="muted" style="font-size:12.5px;margin:12px 0 0;line-height:1.5">This becomes a sale today for the full ${LE(preTotal(x))}, and the stock goes down by ${x.qty}.</p>
+    <button class="cta bronze" id="hoDone" style="margin-top:16px">${ic('receipt')} Complete · ${LE(preLeft(x))}</button>`);
+  const pays=()=>$$('#hoP .chip',sh).forEach(b=>b.classList.toggle('on',b.dataset.p===pay));pays();
+  const hp=$('#hoP',sh);if(hp)hp.onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;pay=b.dataset.p;pays()};
+  $('#hoDone',sh).onclick=()=>{
+    const cur=getPre(id);if(!cur||!isOpenPre(cur)){toast('This pre-order was already closed');closeSheet();return}
+    const now=new Date().toISOString(),tot=preTotal(cur);
+    const order={id:uid(),no:nextNo(),createdAt:now,updatedAt:now,date:gbDate(now),
+      customer:{name:cur.customer?.name||'',phone:cur.customer?.phone||''},
+      items:[{productId:cur.productId,title:cur.title,color:cur.color,qty:cur.qty,price:cur.price,image:cur.image}],
+      subtotal:tot,discountType:'le',discountValue:0,discount:0,total:tot,payment:preLeft(cur)>0?pay:(cur.depositPay||pay),
+      deposit:+cur.deposit||0,depositPay:cur.depositPay||null,preorderId:cur.id,preorderNo:cur.no,
+      eventId:null,deleted:false,wa:cur.customer?.phone?{status:'pending',queuedAt:now}:null};
+    Store.set(K.ledger,[...Store.get(K.ledger,[]),order]);
+    savePre({...cur,status:'delivered',deliveredAt:now,orderId:order.id});
+    closeSheet(true);render(true);confetti();openReceipt(order.id,true);
+  };
+}
+
 /* =====================================================================
    Receipt — branded image (canvas) + WhatsApp text
    ===================================================================== */
@@ -1059,7 +1225,9 @@ function receiptText(o){
   (o.items||[]).forEach(i=>L2.push(`• ${i.title}${i.color?' ('+i.color+')':''} ×${i.qty} — ${LE(i.qty*i.price)}`));
   L2.push('','Subtotal: '+LE(o.subtotal));
   if(o.discount>0)L2.push(`Discount${o.discountType==='pct'?' ('+o.discountValue+'%)':''}: −${LE(o.discount)}`);
-  L2.push(`*Total: ${LE(o.total)}*`);if(o.payment)L2.push('Paid by: '+o.payment);
+  L2.push(`*Total: ${LE(o.total)}*`);
+  if(o.deposit>0){L2.push(`Deposit paid${o.depositPay?' by '+o.depositPay:''}: ${LE(o.deposit)}`);L2.push(`Paid today${o.payment?' by '+o.payment:''}: ${LE(Math.max(0,o.total-o.deposit))}`)}
+  else if(o.payment)L2.push('Paid by: '+o.payment);
   if(s.policy)L2.push('','_'+s.policy+'_');
   L2.push('',s.thanks||DEFAULT_THANKS,'sisieseg.com · @sisies.eg');
   return L2.join('\n');
@@ -1099,7 +1267,8 @@ async function drawReceipt(o){
   line('Subtotal',LE(o.subtotal));
   if(o.discount>0)line('Discount'+(o.discountType==='pct'?` (${o.discountValue}%)`:''),'− '+LE(o.discount),'#4E7A57');
   y+=34;txt(x,'TOTAL',P,y,{font:`800 23px ${SAN}`,color:'#A6978A',ls:6});txt(x,fmt(o.total)+' LE',W-P,y+8,{font:`700 64px ${SAN}`,color:'#33251B',align:'right',ls:-1});y+=62;
-  if(o.payment){txt(x,'Paid by '+o.payment,W-P,y,{font:`600 24px ${SAN}`,color:'#B08A60',align:'right'});y+=24}
+  if(o.deposit>0){y+=20;line('Deposit paid'+(o.depositPay?' · '+o.depositPay:''),'− '+LE(o.deposit),'#4E7A57');line('Paid today'+(o.payment?' · '+o.payment:''),LE(Math.max(0,o.total-o.deposit)))}
+  else if(o.payment){txt(x,'Paid by '+o.payment,W-P,y,{font:`600 24px ${SAN}`,color:'#B08A60',align:'right'});y+=24}
   y+=46;dash(x,P,W-P,y);y+=70;
   if(s.policy){x.font=`italic 500 31px ${SER}`;wrapLines(x,s.policy,W-2*P-40).forEach(l=>{txt(x,l,cx,y,{font:`italic 500 31px ${SER}`,color:'#6E5D4E',align:'center'});y+=42});y+=24}
   if(s.thanks){txt(x,s.thanks,cx,y,{font:`700 27px ${SAN}`,color:'#33251B',align:'center'});y+=58}
@@ -1283,7 +1452,8 @@ const isMine=p=>p.source==='manual';
 function itemTag(p){return p.removed?'removed':p.hidden?'hidden':isMine(p)?'added here':p.priceOverride!=null&&p.priceOverride!==''?'custom price':'website'}
 function itemRow(p){
   const t=stockTotal(p,false);const qn=t===null?'':t<=0?'Out of stock':t+' in stock';
-  const sub=[qn,p.type,variantsOf(p).map(x=>x.color).join(' · ')].filter(Boolean).map(esc).join(' · ');
+  const pw=openPreFor(p.id).reduce((a,x)=>a+(+x.qty||0),0);
+  const sub=[qn,pw?pw+' pre-ordered':'',p.type,variantsOf(p).map(x=>x.color).join(' · ')].filter(Boolean).map(esc).join(' · ');
   return `<button class="row ${p.hidden||p.removed?'dim':''}" data-act="item" data-pid="${esc(p.id)}">${thumbHTML(p.images?.[0])}<div class="mid"><div class="t">${esc(p.title)}</div><div class="s">${sub}</div></div><div class="amt" style="font-size:18px">${fmt(basePrice(p))}<small>${itemTag(p)}</small></div></button>`;
 }
 function itemsList(){
@@ -1474,6 +1644,9 @@ const ACT={
   ofilter:d=>{S.of=d.f;$$('[data-act="ofilter"]').forEach(b=>b.classList.toggle('on',b.dataset.f===d.f));$('#olist').innerHTML=ordersList()},
   settings:()=>openSettings(),
   item:d=>openItemEdit(d.pid),
+  pre:d=>openPre(d.id),
+  'pre-new':()=>openPreForm(null),
+  'go-pre':()=>{S.view='orders';S.of='pre';window.scrollTo({top:0});render()},
   'item-new':()=>openItemEdit(null),
   'item-sync':async(d,b)=>{b.disabled=true;b.innerHTML=`<span class="spin" style="width:18px;height:18px"></span> Syncing…`;await syncCatalog(false);render(true)},
   ifilter:d=>{S.if=d.f;$$('[data-act="ifilter"]').forEach(x=>x.classList.toggle('on',x.dataset.f===d.f));$('#ilist').innerHTML=itemsList();imgFade($('#ilist'))},
